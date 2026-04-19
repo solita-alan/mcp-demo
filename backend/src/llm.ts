@@ -23,10 +23,10 @@ export async function chat(messages: Message[]): Promise<string> {
   // Add system prompt if not already provided
   const hasSystemMessage = messages.some((m) => m.role === "system");
   if (!hasSystemMessage && tools.length > 0) {
-    const toolNames = tools.map((t) => t.function.name).join(", ");
     conversationMessages.push({
       role: "system",
-      content: `You are a helpful assistant with access to the following tools: ${toolNames}. Use them when appropriate to answer questions accurately. Always prefer using a tool over saying you cannot do something.`,
+      content:
+        'You are a helpful assistant. You MUST use the available tools to answer questions. Do NOT describe what tools you have - USE them. When asked about the time, call get_time. When asked to do math, call calculate. When asked about notes, call notes_manage. Never say "I have access to" - just call the tool directly.',
     });
   }
 
@@ -47,10 +47,12 @@ export async function chat(messages: Message[]): Promise<string> {
       model: MODEL,
       messages: conversationMessages,
       tools: tools.length > 0 ? tools : undefined,
+      tool_choice: tools.length > 0 ? "auto" : undefined,
       max_tokens: 2048,
     });
 
     const choice = response.choices[0];
+    console.log("LLM response:", JSON.stringify(choice.message, null, 2));
     const assistantMessage = choice.message;
 
     // If no tool calls, return the final response
@@ -87,8 +89,13 @@ export async function chat(messages: Message[]): Promise<string> {
   const finalResponse = await openai.chat.completions.create({
     model: MODEL,
     messages: conversationMessages,
+    tools: tools.length > 0 ? tools : undefined,
+    tool_choice: tools.length > 0 ? "auto" : undefined,
     max_tokens: 2048,
   });
 
-  return finalResponse.choices[0].message.content || "";
+  const finalChoice = finalResponse.choices[0];
+  console.log("LLM response:", JSON.stringify(finalChoice.message, null, 2));
+
+  return finalChoice.message.content || "";
 }
