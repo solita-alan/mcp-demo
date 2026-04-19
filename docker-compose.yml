@@ -3,8 +3,10 @@ services:
     build: ./backend
     ports:
       - "3000:3000"
+      - "3001:3001"
     environment:
       - MCP_SERVER_URL=http://mcp-server:4000/mcp
+      - PLAYWRIGHT_MCP_URL=http://localhost:3001/mcp
     models:
       - llm
     depends_on:
@@ -20,6 +22,13 @@ services:
       interval: 5s
       timeout: 3s
       retries: 5
+
+  playwright:
+    image: mcr.microsoft.com/playwright/mcp
+    command: ["--port", "3001"]
+    network_mode: "service:backend"
+    depends_on:
+      - backend
 
 models:
   llm:
