@@ -6,7 +6,7 @@ const openai = new OpenAI({
   apiKey: "not-needed",
 });
 
-const MODEL = process.env.LLM_MODEL || "ai/qwen2.5-coder";
+const MODEL = process.env.LLM_MODEL || "ai/qwen3";
 const MAX_TOOL_ITERATIONS = 10;
 
 interface Message {
@@ -57,7 +57,21 @@ export async function chat(messages: Message[]): Promise<string> {
 
     // If no tool calls, return the final response
     if (!assistantMessage.tool_calls || assistantMessage.tool_calls.length === 0) {
-      return assistantMessage.content || "";
+      if (assistantMessage.content) {
+        return assistantMessage.content;
+      }
+      // Model returned empty content - ask it to summarize
+      conversationMessages.push({ role: "assistant", content: "" });
+      conversationMessages.push({
+        role: "user",
+        content: "Please provide your response based on the tool results above.",
+      });
+      const retry = await openai.chat.completions.create({
+        model: MODEL,
+        messages: conversationMessages,
+        max_tokens: 2048,
+      });
+      return retry.choices[0].message.content || "No response generated.";
     }
 
     // Add assistant message with tool calls to conversation
@@ -97,5 +111,22 @@ export async function chat(messages: Message[]): Promise<string> {
   const finalChoice = finalResponse.choices[0];
   console.log("LLM response:", JSON.stringify(finalChoice.message, null, 2));
 
-  return finalChoice.message.content || "";
+  if (finalChoice.message.content) {
+    return finalChoice.message.content;
+  }
+
+  // Model returned empty content - ask it to summarize
+  conversationMessages.push({ role: "assistant", content: "" });
+  conversationMessages.push({
+    role: "user",
+    content: "Please provide your response based on the tool results above.",
+  });
+
+  const retry = await openai.chat.completions.create({
+    model: MODEL,
+    messages: conversationMessages,
+    max_tokens: 2048,
+  });
+
+  return retry.choices[0].message.content || "No response generated.";
 }
