@@ -7,8 +7,13 @@ services:
     environment:
       - MCP_SERVER_URL=http://mcp-server:4000/mcp
       - PLAYWRIGHT_MCP_URL=http://localhost:3001/mcp
+      - LLM_URL=http://llm:80/v1
+      - LLM_MODEL=ai/qwen3
+      - LLM_SMALL_URL=http://llm-small:80/v1
+      - LLM_SMALL_MODEL=ai/smollm2
     models:
       - llm
+      - llm-small
     depends_on:
       mcp-server:
         condition: service_healthy
@@ -33,3 +38,5 @@ services:
 models:
   llm:
     model: ai/qwen3
+  llm-small:
+    model: ai/smollm2

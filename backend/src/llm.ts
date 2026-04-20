@@ -1,12 +1,20 @@
 import OpenAI from "openai";
 import { getToolsForOpenAI, callTool } from "./mcp-client.js";
 
-const openai = new OpenAI({
+// Primary model (more capable)
+const primaryClient = new OpenAI({
   baseURL: process.env.LLM_URL || "http://llm:80/v1",
   apiKey: "not-needed",
 });
+const PRIMARY_MODEL = process.env.LLM_MODEL || "ai/qwen3";
 
-const MODEL = process.env.LLM_MODEL || "ai/qwen3";
+// Small model (faster, less capable)
+const smallClient = new OpenAI({
+  baseURL: process.env.LLM_SMALL_URL || "http://llm-small:80/v1",
+  apiKey: "not-needed",
+});
+const SMALL_MODEL = process.env.LLM_SMALL_MODEL || "ai/smollm2";
+
 const MAX_TOOL_ITERATIONS = 10;
 
 interface Message {
@@ -15,7 +23,16 @@ interface Message {
   tool_call_id?: string;
 }
 
-export async function chat(messages: Message[]): Promise<string> {
+type ModelChoice = "primary" | "small";
+
+function getClient(model: ModelChoice) {
+  return model === "small"
+    ? { client: smallClient, modelName: SMALL_MODEL }
+    : { client: primaryClient, modelName: PRIMARY_MODEL };
+}
+
+export async function chat(messages: Message[], model: ModelChoice = "primary"): Promise<string> {
+  const { client: openai, modelName } = getClient(model);
   const tools = await getToolsForOpenAI();
 
   const conversationMessages: OpenAI.ChatCompletionMessageParam[] = [];
@@ -44,7 +61,7 @@ export async function chat(messages: Message[]): Promise<string> {
 
   while (iterations < MAX_TOOL_ITERATIONS) {
     const response = await openai.chat.completions.create({
-      model: MODEL,
+      model: modelName,
       messages: conversationMessages,
       tools: tools.length > 0 ? tools : undefined,
       tool_choice: tools.length > 0 ? "auto" : undefined,
@@ -52,7 +69,7 @@ export async function chat(messages: Message[]): Promise<string> {
     });
 
     const choice = response.choices[0];
-    console.log("LLM response:", JSON.stringify(choice.message, null, 2));
+    console.log(`LLM response (${modelName}):`, JSON.stringify(choice.message, null, 2));
     const assistantMessage = choice.message;
 
     // If no tool calls, return the final response
@@ -67,7 +84,7 @@ export async function chat(messages: Message[]): Promise<string> {
         content: "Please provide your response based on the tool results above.",
       });
       const retry = await openai.chat.completions.create({
-        model: MODEL,
+        model: modelName,
         messages: conversationMessages,
         max_tokens: 2048,
       });
@@ -101,32 +118,27 @@ export async function chat(messages: Message[]): Promise<string> {
 
   // If we hit max iterations, get a final response without tools
   const finalResponse = await openai.chat.completions.create({
-    model: MODEL,
+    model: modelName,
     messages: conversationMessages,
-    tools: tools.length > 0 ? tools : undefined,
-    tool_choice: tools.length > 0 ? "auto" : undefined,
     max_tokens: 2048,
   });
 
   const finalChoice = finalResponse.choices[0];
-  console.log("LLM response:", JSON.stringify(finalChoice.message, null, 2));
+  console.log(`LLM final response (${modelName}):`, JSON.stringify(finalChoice.message, null, 2));
 
   if (finalChoice.message.content) {
     return finalChoice.message.content;
   }
 
-  // Model returned empty content - ask it to summarize
   conversationMessages.push({ role: "assistant", content: "" });
   conversationMessages.push({
     role: "user",
     content: "Please provide your response based on the tool results above.",
   });
-
-  const retry = await openai.chat.completions.create({
-    model: MODEL,
+  const summaryResponse = await openai.chat.completions.create({
+    model: modelName,
     messages: conversationMessages,
     max_tokens: 2048,
   });
-
-  return retry.choices[0].message.content || "No response generated.";
+  return summaryResponse.choices[0].message.content || "No response generated.";
 }

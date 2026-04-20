@@ -25,12 +25,13 @@ app.get("/api/tools", async (_req, res) => {
 // Chat endpoint
 app.post("/api/chat", async (req, res) => {
   try {
-    const { messages } = req.body;
+    const { messages, model } = req.body;
     if (!messages || !Array.isArray(messages)) {
       res.status(400).json({ error: "messages array is required" });
       return;
     }
-    const response = await chat(messages);
+    const modelChoice = model === "small" ? "small" : "primary";
+    const response = await chat(messages, modelChoice);
     res.json({ message: { role: "assistant", content: response } });
   } catch (err) {
     console.error("Chat error:", err);
