@@ -1,4 +1,4 @@
-# TII Demo
+# MCP Demo
 
 A local AI demo stack showcasing:
 - **Local LLMs** via Docker Model Runner (no cloud, no API keys)
