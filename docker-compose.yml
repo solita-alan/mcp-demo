@@ -23,7 +23,7 @@ services:
       mcp-server:
         condition: service_healthy
       qdrant:
-        condition: service_healthy
+        condition: service_started
 
   mcp-server:
     build: ./mcp-server
@@ -41,11 +41,6 @@ services:
       - "6333:6333"
     volumes:
       - qdrant-data:/qdrant/storage
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:6333/healthz"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
 
   playwright:
     image: mcr.microsoft.com/playwright/mcp
