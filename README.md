@@ -1,16 +1,43 @@
 # TII Demo
 
-A minimal local AI app stack with:
-- Node.js backend service (`backend`)
-- MCP tools server (`mcp-server`)
-- Local LLM via Docker Models (`llm` provider)
+A local AI demo stack showcasing:
+- **Local LLMs** via Docker Model Runner (no cloud, no API keys)
+- **MCP tools** — custom tool server + Playwright browser automation
+- **RAG** — document ingestion and retrieval-augmented generation with Qdrant
+- **Node.js backend** orchestrating everything with an OpenAI-compatible API
 
-The backend talks to the MCP server for tools and to a local Docker Model Runner endpoint for chat completions.
+## Architecture
+
+```text
+                          ┌─────────────────────────────────────┐
+                          │              backend :3000           │
+                          │                                      │
+  HTTP client  ──────────►│  Express API                         │
+                          │  ├── /api/chat        (LLM)          │
+                          │  ├── /api/rag/query   (RAG + LLM)    │
+                          │  ├── /api/ingest      (RAG ingest)   │
+                          │  ├── /api/rag/status  (vector store) │
+                          │  ├── /api/tools       (MCP tools)    │
+                          │  └── /health                         │
+                          └──┬──────────┬──────────┬────────────┘
+                             │          │          │
+               ┌─────────────▼──┐  ┌───▼───┐  ┌──▼──────────────┐
+               │  Docker Model  │  │Qdrant │  │   MCP Servers   │
+               │    Runner      │  │:6333  │  │                 │
+               │                │  └───────┘  │ mcp-server:4000 │
+               │ ai/qwen3       │             │  get_time       │
+               │ ai/smollm2     │             │  calculate      │
+               │ ai/nomic-embed │             │  notes_manage   │
+               └────────────────┘             │                 │
+                                              │ playwright:3001 │
+                                              │  browser tools  │
+                                              └─────────────────┘
+```
 
 ## Prerequisites
 
-- Docker Desktop 4.40+
-- Docker Model Runner enabled in Docker Desktop
+- Docker Desktop 4.40+ with **Docker Model Runner enabled**
+- Models are pulled automatically on first run
 
 ## Start
 
@@ -18,46 +45,98 @@ The backend talks to the MCP server for tools and to a local Docker Model Runner
 docker compose up --build
 ```
 
-## Test
+On first startup the backend seeds 5 sample documents into Qdrant automatically.
 
-Backend health:
+## Services
+
+| Service | Port | Description |
+|---------|------|-------------|
+| `backend` | 3000 | Node.js Express API |
+| `mcp-server` | 4000 | Custom MCP tool server |
+| `qdrant` | 6333 | Qdrant vector database |
+| `playwright` | — | Playwright MCP (shares backend network) |
+| `llm` | — | Docker Model Runner — `ai/qwen3` |
+| `llm-small` | — | Docker Model Runner — `ai/smollm2` |
+| `embedding` | — | Docker Model Runner — `ai/nomic-embed-text-v1.5` |
+
+## API Reference
+
+### Health
 
 ```bash
-curl -sS http://localhost:3000/health
+curl http://localhost:3000/health
+curl http://localhost:4000/health
 ```
 
-MCP server health:
+### Chat
+
+Chat using the primary model (`ai/qwen3`):
 
 ```bash
-curl -sS http://localhost:4000/health
-```
-
-List tools exposed by backend:
-
-```bash
-curl -sS http://localhost:3000/api/tools
-```
-
-Chat with backend:
-
-```bash
-curl -sS -X POST http://localhost:3000/api/chat \
+curl -X POST http://localhost:3000/api/chat \
   -H "Content-Type: application/json" \
-  -d '{"message":"Say hello and list available tools."}'
+  -d '{"messages": [{"role": "user", "content": "What time is it?"}]}'
 ```
 
-## Architecture
+Chat using the small model (`ai/smollm2`):
 
-```text
-+-------------------+         +-----------------------+
-|      backend      | ------> |      mcp-server       |
-|   :3000 (Node)    |         |   :4000 (/mcp,health) |
-+---------+---------+         +-----------------------+
-          |
-          v
-+-------------------+
-|    llm provider   |
-| Docker Models/DMR |
-|  ai/qwen2.5-coder |
-+-------------------+
+```bash
+curl -X POST http://localhost:3000/api/chat \
+  -H "Content-Type: application/json" \
+  -d '{"messages": [{"role": "user", "content": "Hello"}], "model": "small"}'
+```
+
+### MCP Tools
+
+List all available tools from connected MCP servers:
+
+```bash
+curl http://localhost:3000/api/tools
+```
+
+Available tools:
+- `get_time` — current date/time with optional timezone
+- `calculate` — evaluate math expressions
+- `notes_manage` — in-memory note CRUD (list/add/get/delete)
+- Playwright browser tools — navigate, click, screenshot, extract content
+
+Use a Playwright tool:
+
+```bash
+curl -X POST http://localhost:3000/api/chat \
+  -H "Content-Type: application/json" \
+  -d '{"messages": [{"role": "user", "content": "Use playwright to get the title of https://example.com"}]}'
+```
+
+### RAG
+
+Check vector store status:
+
+```bash
+curl http://localhost:3000/api/rag/status
+```
+
+Ingest a document:
+
+```bash
+curl -X POST http://localhost:3000/api/ingest \
+  -H "Content-Type: application/json" \
+  -d '{"text": "Your document text here", "source": "my-docs"}'
+```
+
+Query with retrieved context (RAG-augmented chat):
+
+```bash
+curl -X POST http://localhost:3000/api/rag/query \
+  -H "Content-Type: application/json" \
+  -d '{"messages": [{"role": "user", "content": "What is RAG?"}]}'
+```
+
+The response includes a `contextUsed` field showing which document chunks were retrieved:
+
+```json
+{
+  "message": { "role": "assistant", "content": "..." },
+  "contextUsed": ["chunk 1 text", "chunk 2 text"]
+}
 ```
