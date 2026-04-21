@@ -31,7 +31,7 @@ function getClient(model: ModelChoice) {
     : { client: primaryClient, modelName: PRIMARY_MODEL };
 }
 
-export async function chat(messages: Message[], model: ModelChoice = "primary"): Promise<string> {
+export async function chat(messages: Message[], model: ModelChoice = "primary", context?: string[]): Promise<string> {
   const { client: openai, modelName } = getClient(model);
   const tools = await getToolsForOpenAI();
 
@@ -39,12 +39,20 @@ export async function chat(messages: Message[], model: ModelChoice = "primary"):
 
   // Add system prompt if not already provided
   const hasSystemMessage = messages.some((m) => m.role === "system");
-  if (!hasSystemMessage && tools.length > 0) {
-    conversationMessages.push({
-      role: "system",
-      content:
-        'You are a helpful assistant. You MUST use the available tools to answer questions. Do NOT describe what tools you have - USE them. When asked about the time, call get_time. When asked to do math, call calculate. When asked about notes, call notes_manage. Never say "I have access to" - just call the tool directly.',
-    });
+  if (!hasSystemMessage) {
+    let systemContent = "";
+
+    if (context && context.length > 0) {
+      systemContent += `Use the following retrieved context to answer the user's question accurately. If the context does not contain relevant information, say so and answer from general knowledge.\n\nRetrieved context:\n---\n${context.join("\n\n")}\n---\n\n`;
+    }
+
+    if (tools.length > 0) {
+      systemContent += 'You are a helpful assistant. You MUST use the available tools to answer questions. Do NOT describe what tools you have - USE them. When asked about the time, call get_time. When asked to do math, call calculate. When asked about notes, call notes_manage. Never say "I have access to" - just call the tool directly.';
+    } else {
+      systemContent += "You are a helpful assistant.";
+    }
+
+    conversationMessages.push({ role: "system", content: systemContent });
   }
 
   // Add user messages
